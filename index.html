@@ -647,7 +647,8 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
           <button class="btn p" id="pf-namesave">Save name</button>
         </div>
         <div class="statgrid">
-          <div><b id="pf-rating">&ndash;</b><span>rating</span></div>
+          <div><b id="pf-elo">400</b><span>Elo vs bots</span></div>
+          <div><b id="pf-rating">&ndash;</b><span>test score</span></div>
           <div><b id="pf-tests">0</b><span>tests taken</span></div>
           <div><b id="pf-time">0s</b><span>time in app</span></div>
           <div><b id="pf-solved">0</b><span>puzzles solved</span></div>
@@ -722,11 +723,17 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
         <option value="b">Play as Black</option>
       </select>
       <button class="btn sm" id="pl-undo">Undo</button>
+      <button class="btn sm" id="pl-resign">Resign</button>
       <label class="chk2" id="pl-helpwrap"><input type="checkbox" id="pl-coach" checked> Help me</label>
       <button class="btn sm p" id="pl-new">New game</button>
     </div>
   </div>
   <div style="display:flex;flex-direction:column;gap:14px">
+    <div class="card" style="text-align:center">
+      <div class="bigscore"><span id="pl-elo">400</span><small>your Elo</small></div>
+      <p class="muted" id="pl-elonote" style="font-size:13px;margin-top:6px">Beat a rated bot and this goes up. Lose and it goes down.</p>
+      <div class="dots" id="pl-elohist" style="justify-content:center"></div>
+    </div>
     <div class="card">
       <h3>Game</h3>
       <div class="moves" id="pl-moves"></div>
@@ -1598,6 +1605,53 @@ function pickMove(st, level){
 /* ===================== PLAY ===================== */
 const plBoard = document.getElementById('pl-board');
 const plBox = document.getElementById('pl-box');
+const ELO = {rating:400, games:[]};
+try {
+  const raw = localStorage.getItem('ct_elo');
+  if(raw){ const d = JSON.parse(raw); ELO.rating = d.r || 400; ELO.games = d.g || []; }
+} catch(e){}
+function eloSave(){
+  try { localStorage.setItem('ct_elo', JSON.stringify({r:ELO.rating, g:ELO.games.slice(-24)})); }
+  catch(e){}
+}
+function eloExpected(a, b){ return 1 / (1 + Math.pow(10, (b - a) / 400)); }
+function eloApply(botElo, score){
+  const K = ELO.games.length < 10 ? 40 : 24;
+  const exp = eloExpected(ELO.rating, botElo);
+  const before = ELO.rating;
+  ELO.rating = Math.max(100, Math.round(ELO.rating + K * (score - exp)));
+  ELO.games.push({o:botElo, s:score, d:Date.now(), r:ELO.rating});
+  eloSave();
+  return ELO.rating - before;
+}
+function eloRender(){
+  const el = document.getElementById('pl-elo');
+  if(el) el.textContent = ELO.rating;
+  const pe = document.getElementById('pf-elo');
+  if(pe) pe.textContent = ELO.rating;
+  const h = document.getElementById('pl-elohist');
+  if(h){
+    h.innerHTML = '';
+    ELO.games.slice(-14).forEach(function(g){
+      const d = document.createElement('div');
+      d.className = 'dt ' + (g.s === 1 ? 'g' : g.s === 0 ? 'r' : 'y');
+      d.title = (g.s === 1 ? 'Beat' : g.s === 0 ? 'Lost to' : 'Drew with') + ' the ' + g.o +
+                ' bot, rating ' + g.r;
+      h.appendChild(d);
+    });
+  }
+}
+function plRate(score, why){
+  if(PL.rated) return;
+  PL.rated = true;
+  const botElo = +document.getElementById('pl-level').value;
+  const delta = eloApply(botElo, score);
+  eloRender();
+  const note = document.getElementById('pl-elonote');
+  if(note) note.textContent = why + '  ' + (delta >= 0 ? '+' : '') + delta +
+    ' Elo \u2014 you are now ' + ELO.rating + '.';
+  sfx(score === 1 ? 'win' : score === 0 ? 'end' : 'move');
+}
 const PL = {st:null, sel:-1, mv:[], last:null, hist:[], sans:[], side:'w', busy:false};
 
 function plRender(){
@@ -1625,15 +1679,22 @@ function plRender(){
 function plStatus(){
   const s = gameStatus(PL.st);
   const el = document.getElementById('pl-status');
+  const elo = document.getElementById('pl-level').value;
   if(s === 'checkmate'){
-    el.textContent = PL.st.turn === PL.side ? 'Checkmate — the bot won. Undo and try again.'
-                                            : 'Checkmate — you won. Nicely done.';
+    const won = PL.st.turn !== PL.side;
+    el.textContent = won ? 'Checkmate \u2014 you won. Nicely done.'
+                         : 'Checkmate \u2014 the bot won. Undo and try again.';
+    plRate(won ? 1 : 0, won ? 'You beat the ' + elo + ' bot.' : 'The ' + elo + ' bot beat you.');
     return true;
   }
-  if(s === 'stalemate'){ el.textContent = 'Stalemate — draw. Nobody has a legal move.'; return true; }
-  if(s === 'draw50' || s === 'insufficient'){ el.textContent = 'Draw.'; return true; }
+  if(s === 'stalemate'){
+    el.textContent = 'Stalemate \u2014 draw. Nobody has a legal move.';
+    plRate(0.5, 'Drawn game.'); return true;
+  }
+  if(s === 'draw50' || s === 'insufficient'){
+    el.textContent = 'Draw.'; plRate(0.5, 'Drawn game.'); return true;
+  }
   const chk = inCheck(PL.st, PL.st.turn) ? ' You are in check!' : '';
-  const elo = document.getElementById('pl-level').value;
   el.textContent = (PL.st.turn === PL.side
     ? 'Your move \u2014 playing the ' + elo + ' bot.'
     : 'The ' + elo + ' bot is thinking\u2026') + chk;
@@ -1643,6 +1704,10 @@ function plNew(){
   PL.side = document.getElementById('pl-side').value;
   PL.st = parseFEN('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
   PL.sel = -1; PL.mv = []; PL.last = null; PL.hist = []; PL.sans = []; PL.busy = false;
+  PL.rated = false; PL.hints = [];
+  eloRender();
+  const note0 = document.getElementById('pl-elonote');
+  if(note0) note0.textContent = 'Beat a rated bot and this goes up. Lose and it goes down.';
   plRender(); plStatus();
   if(PL.side === 'b') botMove();
 }
@@ -1691,6 +1756,11 @@ plBoard.onclick = function(e){
   if(p && colorOf(p) === PL.st.turn){ PL.sel = i; PL.mv = movesFrom(PL.st, i); }
   else { PL.sel = -1; PL.mv = []; }
   plRender();
+};
+document.getElementById('pl-resign').onclick = function(){
+  if(PL.busy || PL.rated || gameStatus(PL.st) !== 'ongoing') return;
+  document.getElementById('pl-status').textContent = 'You resigned.';
+  plRate(0, 'You resigned against the ' + document.getElementById('pl-level').value + ' bot.');
 };
 document.getElementById('pl-level').onchange = function(){
   if(typeof helpAvailability === 'function') helpAvailability();
@@ -1765,6 +1835,7 @@ pzLoad(pzInLevel(1)[0]);
 opBuildPickers();
 opSelect('op', OPENINGS.openings[0]);
 plNew();
+eloRender();
 pcRender();
 
 
