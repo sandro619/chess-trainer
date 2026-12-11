@@ -88,6 +88,13 @@ nav{display:flex;gap:4px;margin:18px 0 22px;flex-wrap:wrap}
 .sq.l .lbl{color:#5c5445} .sq.d .lbl{color:#e9e2cf}
 .sq.hint{box-shadow:inset 0 0 0 4px rgba(111,191,115,.9)}
 .boardbox.shake{animation:sh .34s}
+.boardbox.solved:after{content:'';position:absolute;inset:-6px;border-radius:14px;
+  pointer-events:none;box-shadow:0 0 0 3px rgba(111,191,115,.9),0 0 46px rgba(111,191,115,.5);
+  animation:pulse .9s ease-out}
+@keyframes pulse{0%{opacity:0;transform:scale(.985)}25%{opacity:1}100%{opacity:0;transform:scale(1.015)}}
+.sq{transition:box-shadow .12s}
+#sfx-btn{font-size:15px;line-height:1;padding:7px 11px;min-width:38px}
+#sfx-btn.off{opacity:.45}
 @keyframes sh{0%,100%{transform:translateX(0)}20%{transform:translateX(-9px)}
   40%{transform:translateX(9px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
 
@@ -187,7 +194,10 @@ textarea:focus{outline:none;border-color:var(--brass-dim)}
 .sum .r b{color:#ff9d91} .sum .o b{color:#f3cb8b} .sum .y b{color:#e6e09a} .sum .g b{color:#a6e0a8}
 .ov{position:absolute;inset:0;background:rgba(10,11,13,.88);display:flex;flex-direction:column;
   align-items:center;justify-content:center;gap:12px;border-radius:10px;z-index:9;padding:22px;text-align:center}
-.ov p{font-size:14.5px;line-height:1.6;max-width:330px}
+.ov p{font-size:14.5px;line-height:1.6;max-width:360px}
+.ov .bad{font-family:var(--serif);font-size:26px;color:#ff9d91;margin-bottom:2px}
+.ov .good{color:#a6e0a8;font-weight:650}
+.chk2.off{opacity:.42;cursor:not-allowed}
 
 /* ---- levels & coins ---- */
 .levelbar{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 14px;margin-bottom:4px}
@@ -273,6 +283,7 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
   <div style="display:flex;gap:20px;align-items:center">
     <div class="score">solved<b id="solved">0</b></div>
     <div class="score">coins<b id="coins">0</b></div>
+    <button id="sfx-btn" class="btn sm" title="Sound">♪</button>
     <button id="auth-btn" class="btn sm authbtn guest">Player</button>
   </div>
 </header>
@@ -697,16 +708,21 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
     <div class="status" id="pl-status">Your move.</div>
     <div class="row">
       <select id="pl-level">
-        <option value="1">Bot: Beginner</option>
-        <option value="2" selected>Bot: Casual</option>
-        <option value="3">Bot: Club player</option>
+        <option value="250">Bot &middot; 250 Elo</option>
+        <option value="400" selected>Bot &middot; 400 Elo</option>
+        <option value="600">Bot &middot; 600 Elo</option>
+        <option value="800">Bot &middot; 800 Elo</option>
+        <option value="1000">Bot &middot; 1000 Elo</option>
+        <option value="1200">Bot &middot; 1200 Elo</option>
+        <option value="1500">Bot &middot; 1500 Elo</option>
+        <option value="1800">Bot &middot; 1800 Elo</option>
       </select>
       <select id="pl-side">
         <option value="w" selected>Play as White</option>
         <option value="b">Play as Black</option>
       </select>
       <button class="btn sm" id="pl-undo">Undo</button>
-      <label class="chk2"><input type="checkbox" id="pl-coach" checked> Coach</label>
+      <label class="chk2" id="pl-helpwrap"><input type="checkbox" id="pl-coach" checked> Help me</label>
       <button class="btn sm p" id="pl-new">New game</button>
     </div>
   </div>
@@ -715,6 +731,17 @@ footer{margin-top:34px;padding-top:16px;border-top:1px solid var(--line);
       <h3>Game</h3>
       <div class="moves" id="pl-moves"></div>
       <p class="muted" id="pl-mat">Material: level</p>
+    </div>
+    <div class="card">
+      <h3>Bot strength</h3>
+      <p class="muted" id="pl-helpnote" style="font-size:13px"></p>
+      <ul class="ticks">
+        <li><b>250&ndash;400</b> hangs pieces and misses yours. Start here.</li>
+        <li><b>600&ndash;800</b> takes free material and defends simple threats.</li>
+        <li><b>1000&ndash;1200</b> sees two moves ahead and punishes loose pieces.</li>
+        <li><b>1500&ndash;1800</b> calculates properly. You will have to earn it.</li>
+      </ul>
+      <div class="callout">These numbers are a guide to how hard the bot plays, not official ratings.</div>
     </div>
     <div class="card">
       <h3>While you play</h3>
@@ -1085,6 +1112,58 @@ function drawBoard(el, st, opt){
     html += '</div>';
   }
   el.innerHTML = html;
+  if(opt.animate && opt.animate.from !== opt.animate.to){
+    const sq = el.querySelector('[data-i="' + opt.animate.to + '"] .pc');
+    if(sq){
+      const f = opt.animate.from, t = opt.animate.to;
+      const fr = (f - f % 8) / 8, ff = f % 8, tr = (t - t % 8) / 8, tf = t % 8;
+      const cell = el.clientWidth / 8;
+      const sgn = opt.flip ? -1 : 1;
+      const dx = (ff - tf) * cell * sgn, dy = (fr - tr) * cell * sgn;
+      sq.style.transition = 'none';
+      sq.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      sq.getBoundingClientRect();
+      sq.style.transition = 'transform .17s cubic-bezier(.3,.8,.4,1)';
+      sq.style.transform = 'translate(0,0)';
+    }
+  }
+}
+
+/* ---------- sound ---------- */
+const SFX = {ctx:null, on:true};
+try { SFX.on = localStorage.getItem('ct_sound') !== 'off'; } catch(e){}
+function sfx(kind){
+  if(!SFX.on) return;
+  try {
+    if(!SFX.ctx) SFX.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const c = SFX.ctx;
+    if(c.state === 'suspended') c.resume();
+    const now = c.currentTime;
+    const beep = function(freq, start, dur, vol, type){
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type || 'triangle';
+      o.frequency.setValueAtTime(freq, now + start);
+      g.gain.setValueAtTime(0.0001, now + start);
+      g.gain.exponentialRampToValueAtTime(vol, now + start + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+      o.connect(g); g.connect(c.destination);
+      o.start(now + start); o.stop(now + start + dur + 0.02);
+    };
+    if(kind === 'move')      beep(330, 0, 0.07, 0.13);
+    else if(kind === 'capture'){ beep(150, 0, 0.11, 0.22, 'square'); beep(90, 0.02, 0.13, 0.15); }
+    else if(kind === 'check'){ beep(740, 0, 0.09, 0.16); beep(740, 0.11, 0.09, 0.16); }
+    else if(kind === 'win'){ [523,659,784,1047].forEach(function(f,i){ beep(f, i*0.075, 0.18, 0.15); }); }
+    else if(kind === 'err')  { beep(180, 0, 0.16, 0.18, 'sawtooth'); }
+    else if(kind === 'coin') { beep(880, 0, 0.07, 0.13); beep(1320, 0.06, 0.1, 0.11); }
+    else if(kind === 'end')  { [392,330,262].forEach(function(f,i){ beep(f, i*0.11, 0.26, 0.15); }); }
+  } catch(e){}
+}
+function sfxForMove(st, m){
+  const cap = st.board[m.to] || m.ep;
+  const after = makeMove(st, m);
+  if(legalMoves(after).length === 0 && inCheck(after, after.turn)) return sfx('win');
+  if(inCheck(after, after.turn)) return sfx('check');
+  sfx(cap ? 'capture' : 'move');
 }
 
 function movesFrom(st, from){ return legalMoves(st).filter(m => m.from === from); }
@@ -1186,7 +1265,9 @@ function pzLevels(){
   });
 }
 function pzRender(){
-  drawBoard(pzBoard, PZ.st, {sel:PZ.sel, moves:PZ.mv, last:PZ.last, hints:PZ.hints, flip:PZ.flip});
+  drawBoard(pzBoard, PZ.st, {sel:PZ.sel, moves:PZ.mv, last:PZ.last, hints:PZ.hints,
+                             flip:PZ.flip, animate:PZ.anim});
+  PZ.anim = null;
 }
 function pzLoad(i){
   const list = pzInLevel(PZ.level);
@@ -1242,15 +1323,20 @@ pzBoard.onclick = function(e){
       const san = moveSAN(PZ.st, m);
       const p = PUZZLES[PZ.i];
       if(p.solutions.indexOf(san) >= 0){
+        sfxForMove(PZ.st, m);
+        PZ.anim = {from:m.from, to:m.to};
         PZ.st = makeMove(PZ.st, m);
         PZ.last = {from:m.from, to:m.to}; PZ.sel = -1; PZ.mv = []; PZ.locked = true;
         pzRender();
+        pzBox.classList.add('solved');
+        setTimeout(function(){ pzBox.classList.remove('solved'); }, 900);
         const bonus = pzReward(p);
         document.getElementById('pz-done').classList.remove('hid');
         document.getElementById('pz-status').textContent = san + ' — correct.';
         pzFeedback(true, '<b>' + san + ' is right.</b> ' + p.explain + bonus);
       } else {
         PZ.sel = -1; PZ.mv = []; pzRender();
+        sfx('err');
         pzBox.classList.add('shake');
         setTimeout(function(){ pzBox.classList.remove('shake'); }, 340);
         pzFeedback(false, '<b>' + san + '</b> isn\'t the one. ' + pzHint(p) +
@@ -1474,6 +1560,26 @@ function negamax(st, depth, alpha, beta, ply){
   }
   return alpha;
 }
+function eloParams(elo){
+  if(elo <= 250) return {depth:1, noise:400};
+  if(elo <= 400) return {depth:1, noise:240};
+  if(elo <= 600) return {depth:1, noise:140};
+  if(elo <= 800) return {depth:2, noise:120};
+  if(elo <= 1000) return {depth:2, noise:50};
+  if(elo <= 1200) return {depth:3, noise:60};
+  if(elo <= 1500) return {depth:3, noise:20};
+  return {depth:3, noise:0};
+}
+function pickMoveElo(st, elo){
+  const p = eloParams(elo);
+  const mvs = orderMoves(st, legalMoves(st));
+  if(!mvs.length) return null;
+  const scored = mvs.map(function(m){
+    return {m:m, sc: -negamax(makeMove(st, m), p.depth-1, -1e9, 1e9, 1)};
+  }).sort(function(a,b){ return b.sc - a.sc; });
+  const pool = scored.filter(function(x){ return x.sc >= scored[0].sc - p.noise; });
+  return pool[Math.floor(Math.random() * pool.length)].m;
+}
 function pickMove(st, level){
   const mvs = orderMoves(st, legalMoves(st));
   if(!mvs.length) return null;
@@ -1495,7 +1601,9 @@ const plBox = document.getElementById('pl-box');
 const PL = {st:null, sel:-1, mv:[], last:null, hist:[], sans:[], side:'w', busy:false};
 
 function plRender(){
-  drawBoard(plBoard, PL.st, {sel:PL.sel, moves:PL.mv, last:PL.last, flip: PL.side === 'b'});
+  drawBoard(plBoard, PL.st, {sel:PL.sel, moves:PL.mv, last:PL.last,
+                             hints: PL.hints || [], flip: PL.side === 'b', animate: PL.anim});
+  PL.anim = null;
   const mv = document.getElementById('pl-moves');
   mv.innerHTML = PL.sans.length ? '' : '<span class="muted">No moves yet.</span>';
   PL.sans.forEach(function(s, k){
@@ -1525,7 +1633,10 @@ function plStatus(){
   if(s === 'stalemate'){ el.textContent = 'Stalemate — draw. Nobody has a legal move.'; return true; }
   if(s === 'draw50' || s === 'insufficient'){ el.textContent = 'Draw.'; return true; }
   const chk = inCheck(PL.st, PL.st.turn) ? ' You are in check!' : '';
-  el.textContent = (PL.st.turn === PL.side ? 'Your move.' : 'Bot is thinking…') + chk;
+  const elo = document.getElementById('pl-level').value;
+  el.textContent = (PL.st.turn === PL.side
+    ? 'Your move \u2014 playing the ' + elo + ' bot.'
+    : 'The ' + elo + ' bot is thinking\u2026') + chk;
   return false;
 }
 function plNew(){
@@ -1539,15 +1650,17 @@ function botMove(){
   if(gameStatus(PL.st) !== 'ongoing') return;
   PL.busy = true; plStatus();
   setTimeout(function(){
-    const m = pickMove(PL.st, +document.getElementById('pl-level').value);
+    const m = pickMoveElo(PL.st, +document.getElementById('pl-level').value);
     if(m){
+      sfxForMove(PL.st, m);
+      PL.anim = {from:m.from, to:m.to};
       PL.sans.push(moveSAN(PL.st, m));
       PL.hist.push(PL.st);
       PL.st = makeMove(PL.st, m);
       PL.last = {from:m.from, to:m.to};
     }
     PL.busy = false; plRender(); plStatus();
-  }, 70);
+  }, 320);
 }
 plBoard.onclick = function(e){
   if(PL.busy || PL.st.turn !== PL.side || gameStatus(PL.st) !== 'ongoing') return;
@@ -1556,6 +1669,9 @@ plBoard.onclick = function(e){
   const chosen = PL.mv.filter(m => m.to === i);
   if(chosen.length){
     const doGo = function(m){
+      PL.hints = [];
+      sfxForMove(PL.st, m);
+      PL.anim = {from:m.from, to:m.to};
       PL.sans.push(moveSAN(PL.st, m));
       PL.hist.push(PL.st);
       PL.st = makeMove(PL.st, m);
@@ -1575,6 +1691,10 @@ plBoard.onclick = function(e){
   if(p && colorOf(p) === PL.st.turn){ PL.sel = i; PL.mv = movesFrom(PL.st, i); }
   else { PL.sel = -1; PL.mv = []; }
   plRender();
+};
+document.getElementById('pl-level').onchange = function(){
+  if(typeof helpAvailability === 'function') helpAvailability();
+  plStatus();
 };
 document.getElementById('pl-new').onclick = plNew;
 document.getElementById('pl-side').onchange = plNew;
@@ -1661,8 +1781,9 @@ function bestReply(st){
   return {m:sc[0].m, san: moveSAN(st, sc[0].m), sc:sc[0].sc};
 }
 function coachCheck(m, cb){
+  const elo = +(document.getElementById('pl-level') || {}).value;
   const box = document.getElementById('pl-coach');
-  if(!box || !box.checked) return cb(true);
+  if(!box || !box.checked || elo >= 600) return cb(true);
   const scored = legalMoves(PL.st).map(function(x){
     return {m:x, sc: -negamax(makeMove(PL.st, x), 1, -1e9, 1e9, 1)};
   }).sort(function(a,b){ return b.sc - a.sc; });
@@ -1670,29 +1791,65 @@ function coachCheck(m, cb){
   const mine = scored.filter(function(x){
     return x.m.from === m.from && x.m.to === m.to && (x.m.promo||null) === (m.promo||null); })[0];
   const loss = best.sc - (mine ? mine.sc : best.sc);
-  if(loss < 250) return cb(true);
+  if(loss < 150) return cb(true);
+
   const sanM = moveSAN(PL.st, m);
   const sanB = moveSAN(PL.st, best.m);
   const after = makeMove(PL.st, m);
   const rep = bestReply(after);
-  let msg = '<b>' + sanM + '</b> looks like a blunder.';
-  if(rep && (after.board[rep.m.to] || rep.m.ep))
-    msg += ' The reply <b>' + rep.san + '</b> takes your ' +
-           pieceName(after.board[rep.m.to]) + ' on ' + sqName(rep.m.to) + '.';
-  msg += ' <b>' + sanB + '</b> holds everything together.';
+  let why;
+  if(rep && (after.board[rep.m.to] || rep.m.ep)){
+    why = 'The bot answers <b>' + rep.san + '</b> and takes your ' +
+          pieceName(after.board[rep.m.to]) + ' on ' + sqName(rep.m.to) + '.';
+  } else if(rep && rep.san.indexOf('#') >= 0){
+    why = 'It allows <b>' + rep.san + '</b> \u2014 checkmate.';
+  } else {
+    why = 'It throws away about ' + (loss/100).toFixed(1) + ' pawns of material.';
+  }
+  const bp = PL.st.board[best.m.from];
+  const whatNow = '<span class="good">' + sanB + '</span> is the move here \u2014 your ' +
+    pieceName(bp) + ' from ' + sqName(best.m.from) + ' to ' + sqName(best.m.to) +
+    '. It is marked green on the board.';
+
+  PL.sel = -1; PL.mv = []; PL.hints = [best.m.from, best.m.to];
+  plRender();
   const ov = document.createElement('div');
   ov.className = 'ov';
-  ov.innerHTML = '<p>' + msg + '</p>';
+  ov.innerHTML = '<div class="bad">\u2717 Wrong move</div>' +
+    '<p>You played <b>' + sanM + '</b>. ' + why + '</p><p>' + whatNow + '</p>';
   const row = document.createElement('div'); row.className = 'row';
   const b1 = document.createElement('button');
-  b1.className = 'btn'; b1.textContent = 'Play it anyway';
+  b1.className = 'btn p'; b1.textContent = 'Try again';
+  b1.onclick = function(){
+    ov.remove();
+    PL.sel = -1; PL.mv = []; PL.hints = [best.m.from, best.m.to];
+    cb(false);
+  };
   const b2 = document.createElement('button');
-  b2.className = 'btn p'; b2.textContent = 'Take it back';
-  b1.onclick = function(){ ov.remove(); cb(true); };
-  b2.onclick = function(){ ov.remove(); cb(false); };
+  b2.className = 'btn'; b2.textContent = 'Play it anyway';
+  b2.onclick = function(){ ov.remove(); PL.hints = []; cb(true); };
   row.appendChild(b1); row.appendChild(b2); ov.appendChild(row);
   plBox.appendChild(ov);
 }
+function helpAvailability(){
+  const sel = document.getElementById('pl-level');
+  const box = document.getElementById('pl-coach');
+  const wrap = document.getElementById('pl-helpwrap');
+  const note = document.getElementById('pl-helpnote');
+  if(!sel || !box) return;
+  const allowed = +sel.value < 600;
+  box.disabled = !allowed;
+  if(wrap) wrap.classList.toggle('off', !allowed);
+  box.checked = allowed;
+  if(note) note.textContent = allowed
+    ? 'Help is on. Play a losing move and it stops you, says why, puts the piece back and shows the move to play.'
+    : 'Help only works against bots under 600 Elo. Above that you are on your own.';
+}
+(function(){
+  const sel = document.getElementById('pl-level');
+  if(sel) sel.addEventListener('change', helpAvailability);
+  helpAvailability();
+})();
 
 /* ===================== game review ===================== */
 const RV = {plies:[], final:null, idx:0, side:'w', ready:false};
@@ -2255,7 +2412,8 @@ async function rtSaveRun(score){
   return '';
 }
 function rtRender(){
-  drawBoard(rtBoard, RT.st, {sel:RT.sel, moves:RT.mv, last:RT.last});
+  drawBoard(rtBoard, RT.st, {sel:RT.sel, moves:RT.mv, last:RT.last, animate:RT.anim});
+  RT.anim = null;
   const dots = document.getElementById('rt-dots');
   dots.innerHTML = '';
   RT.moves.forEach(function(m){
@@ -2314,6 +2472,8 @@ function rtBotMove(){
   setTimeout(function(){
     const m = pickMove(RT.st, 3);
     if(m){
+      if(typeof sfxForMove === 'function') sfxForMove(RT.st, m);
+      RT.anim = {from:m.from, to:m.to};
       RT.sans.push(moveSAN(RT.st, m));
       RT.hist.push(RT.st);
       RT.st = makeMove(RT.st, m);
@@ -2321,7 +2481,7 @@ function rtBotMove(){
     }
     RT.busy = false; rtRender();
     if(!rtEndCheck()) rtStatus('Your move.' + (inCheck(RT.st, 'w') ? ' You are in check.' : ''));
-  }, 70);
+  }, 320);
 }
 function rtEndCheck(){
   const st = gameStatus(RT.st);
@@ -2346,6 +2506,8 @@ rtBoard.onclick = function(e){
         return x.m.from === m.from && x.m.to === m.to && (x.m.promo||null) === (m.promo||null); })[0];
       const loss = Math.max(0, best.sc - (mine ? mine.sc : best.sc));
       const san = moveSAN(RT.st, m);
+      if(typeof sfxForMove === 'function') sfxForMove(RT.st, m);
+      RT.anim = {from:m.from, to:m.to};
       RT.moves.push({san:san, best:moveSAN(RT.st, best.m), loss:loss,
                      no:Math.floor(RT.sans.length/2)+1});
       RT.sans.push(san);
@@ -2624,6 +2786,23 @@ profileRender();
   inp.addEventListener('keydown', function(e){ if(e.key === 'Enter') save(); });
 })();
 if(typeof authBtnRender === 'function') authBtnRender();
+
+(function(){
+  const b = document.getElementById('sfx-btn');
+  if(!b) return;
+  const paint = function(){
+    b.textContent = SFX.on ? '\u266a' : '\u266a';
+    b.classList.toggle('off', !SFX.on);
+    b.title = SFX.on ? 'Sound on' : 'Sound off';
+  };
+  paint();
+  b.onclick = function(){
+    SFX.on = !SFX.on;
+    try { localStorage.setItem('ct_sound', SFX.on ? 'on' : 'off'); } catch(e){}
+    paint();
+    if(SFX.on) sfx('move');
+  };
+})();
 
 </script>
 </body>
